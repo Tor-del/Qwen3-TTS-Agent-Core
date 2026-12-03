@@ -1,0 +1,14 @@
+services:
+  tts:
+    command: ["--serve", "--host", "0.0.0.0", "--voices-dir", "/voices", "--model-size", "${MODEL_SIZE:-1.7B}",
+              "--admin-host", "0.0.0.0", "--admin-port", "8881"]
+    environment:
+      QWEN3_TTS_ADMIN_KEY_FILE: /run/secrets/admin_key
+    secrets:
+      - admin_key
+    ports:
+      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-8881}:8881"
+
+secrets:
+  admin_key:
+    file: ${ADMIN_KEY_FILE:-./management-key.txt}

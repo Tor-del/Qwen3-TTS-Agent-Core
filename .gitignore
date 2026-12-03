@@ -1,0 +1,12 @@
+.venv/
+.uv-cache/
+.local-*/
+__pycache__/
+*.wav
+*.pcm
+.env
+api-key.txt
+management-key.txt
+compose.models.local.json
+voices/
+data/
