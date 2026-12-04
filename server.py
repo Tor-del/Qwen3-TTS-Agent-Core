@@ -17,7 +17,7 @@ from time import perf_counter
 from ipaddress import IPv4Address
 
 from engine import SPEAKERS, VOICE_MODELS, ModelLoadError
-from protocol import LANGUAGE_NAMES, model_language
+from protocol import LANGUAGE_NAMES, PUBLIC_MODEL, model_language
 
 MAX_BODY_SIZE = 64 * 1024
 MAX_CHUNK_LINE = 1024
@@ -247,8 +247,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if route == '/v1/models':
             self.send_json(200, {'object': 'list', 'data': [
-                {'id': model, 'object': 'model', 'created': 0, 'owned_by': 'local'}
-                for model in service.model_catalog()]})
+                {'id': PUBLIC_MODEL, 'object': 'model', 'created': 0, 'owned_by': 'local'}]})
         elif route == '/v1/audio/voices':
             self.send_json(200, {'voices': service.api_voices()})
         else:
@@ -285,14 +284,15 @@ class Handler(BaseHTTPRequestHandler):
             self.error(400, 'Specify a model from /v1/models, a voice ID and up to 4000 characters of text.',
                        code='invalid_speech_parameters')
             return
-        target = VOICE_MODELS.get(model, model)
-        if target not in service.engines:
+        target = None if model == PUBLIC_MODEL else VOICE_MODELS.get(model, model)
+        if model != PUBLIC_MODEL and target not in service.engines:
             self.error(400, 'Specify a supported model from /v1/models.', code='invalid_model')
             return
         if base_model is not None:
             if (not isinstance(base_model, str) or base_model not in ('qwen3-tts-clone', 'qwen3-tts-clone-0.6b')
-                    or not target.endswith('-Base')):
-                self.error(400, 'base_model must be qwen3-tts-clone or qwen3-tts-clone-0.6b.',
+                    or target is None or not target.endswith('-Base')):
+                self.error(400, 'base_model requires an explicit Base model and must be '
+                           'qwen3-tts-clone or qwen3-tts-clone-0.6b.',
                            code='invalid_base_model')
                 return
             target = VOICE_MODELS[base_model]
@@ -316,6 +316,12 @@ class Handler(BaseHTTPRequestHandler):
         except UnicodeError:
             self.error(400, 'Invalid Unicode in input text.', code='invalid_text')
             return
+        if model == PUBLIC_MODEL:
+            alias = service.model_for_voice(voice, public=public)
+            if alias is None:
+                self.error(404, 'Voice unavailable. Select a ready voice.', code='voice_not_found')
+                return
+            target = VOICE_MODELS[alias]
         if not service.has_model(target) or (target == service.engine.model_id and not service.engine.status['ready']):
             self.error(503, 'The requested model is not ready or its local files are unavailable.',
                        'service_unavailable', code='model_unavailable')

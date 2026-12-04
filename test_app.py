@@ -20,6 +20,7 @@ from app import Application, server_config
 from engine import Engine, MODEL, REQUIRED, VOICE_MODELS
 from management import ManagementServer
 from measure import request_once
+from protocol import PUBLIC_MODEL
 from server import SynthesisQueue
 from settings import load_settings, new_key
 from voices import MountedVoiceLibrary, decode_audio
@@ -183,6 +184,15 @@ class ApplicationTests(unittest.TestCase):
                 self.assertEqual(response.read(), b'\x11\x55' * 40)
 
         public = origin + '/v1/audio/speech'
+        auth = {'Authorization': f'Bearer {app.key}'}
+        with opener.open(Request(origin + '/v1/models', headers=auth), timeout=5) as response:
+            self.assertEqual([model['id'] for model in json.load(response)['data']], [PUBLIC_MODEL])
+        with opener.open(Request(origin + '/v1/audio/voices', headers=auth), timeout=5) as response:
+            catalog = {voice['id']: voice['model'] for voice in json.load(response)['voices']}
+            self.assertEqual(catalog[clone_id], PUBLIC_MODEL)
+            self.assertEqual(catalog[preset_id], PUBLIC_MODEL)
+            self.assertEqual(catalog['Ryan'], PUBLIC_MODEL)
+            self.assertNotIn(design_id, catalog)
         custom = 'qwen3-tts-custom-voice'
         design = 'qwen3-tts-voice-design'
         with ManagementServer(('127.0.0.1', 0), app, key, threading.Event()) as server:
@@ -197,7 +207,7 @@ class ApplicationTests(unittest.TestCase):
                 self.assertEqual(full.exception.code, 429)
             finally:
                 app.queue.release(ticket)
-            speak(public, app.key, custom, preset_id)
+            speak(public, app.key, PUBLIC_MODEL, preset_id)
             self.assertEqual(control.state()['model_statuses'][custom]['state'], 'ready')
             speak(preview, key, custom, 'Ryan', language='en')
             speak(preview, key, design, design_id)
@@ -205,15 +215,19 @@ class ApplicationTests(unittest.TestCase):
             self.assertEqual(statuses[custom]['state'], 'available')
             self.assertEqual(statuses[design]['state'], 'ready')
             with self.assertRaises(HTTPError) as private:
-                speak(public, app.key, design, design_id)
+                speak(public, app.key, PUBLIC_MODEL, design_id)
             self.assertEqual(private.exception.code, 404)
-            speak(public, app.key, design, 'voice-design', instruct='A deep voice')
+            speak(public, app.key, PUBLIC_MODEL, 'ryan')
+            speak(public, app.key, PUBLIC_MODEL, 'voice-design', instruct='A deep voice')
+            speak(public, app.key, PUBLIC_MODEL, clone_id, language='Russian')
             speak(public, app.key, 'qwen3-tts-clone', clone_id, base_model='qwen3-tts-clone-0.6b', language='Russian')
         self.assertEqual(calls, [
             (custom, {'speaker': 'Ryan', 'instruct': None}, 'Auto'),
             (custom, {'speaker': 'Ryan', 'instruct': None}, 'English'),
             (design, {'instruct': 'A calm voice'}, 'Auto'),
+            (custom, {'speaker': 'Ryan', 'instruct': None}, 'Auto'),
             (design, {'instruct': 'A deep voice'}, 'Auto'),
+            ('qwen3-tts-clone-0.6b', 'compact profile', 'Russian'),
             ('qwen3-tts-clone-0.6b', 'compact profile', 'Russian'),
         ])
 
@@ -307,7 +321,7 @@ class ApplicationTests(unittest.TestCase):
             self.assertEqual(error.exception.code, 401)
         headers = {'Authorization': 'Bearer ' + active_key}
         with opener.open(Request(url + '/v1/models', headers=headers)) as response:
-            self.assertEqual(json.load(response)['data'][0]['id'], MODEL)
+            self.assertEqual(json.load(response)['data'][0]['id'], PUBLIC_MODEL)
         with opener.open(url + '/health') as response:
             self.assertFalse(json.load(response)['ready'])
         with self.assertRaises(HTTPError) as error:
@@ -377,7 +391,7 @@ class ApplicationTests(unittest.TestCase):
             self.assertEqual(restarted.settings, settings)
             restarted.api.apply(restarted.settings)
             with opener.open(Request(url + '/v1/models', headers=headers)) as response:
-                self.assertEqual(json.load(response)['data'][0]['id'], MODEL)
+                self.assertEqual(json.load(response)['data'][0]['id'], PUBLIC_MODEL)
         finally:
             restarted.api.stop()
             restarted.worker.shutdown()
@@ -400,7 +414,8 @@ class ApplicationTests(unittest.TestCase):
             ('/v1/audio/speech?preview=1', 'wav', 1.3, 'audio/wav'),
             ('/v1/audio/speech/', 'mp3', 0.9, 'audio/mpeg'),
         ):
-            body = json.dumps({'model': MODEL, 'voice': SOURCE_ID, 'input': 'Проверка',
+            body = json.dumps({'model': PUBLIC_MODEL if audio_format == 'wav' else MODEL,
+                               'voice': SOURCE_ID, 'input': 'Проверка',
                                'response_format': audio_format, 'speed': speed}).encode()
             with opener.open(Request(url + route, data=body, headers=auth)) as response:
                 self.assertEqual(response.headers.get_content_type(), content_type)
