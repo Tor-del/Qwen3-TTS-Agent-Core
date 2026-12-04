@@ -1,6 +1,7 @@
 import re
 
 APP_NAME = 'Qwen3 TTS Agent'
+PUBLIC_MODEL = 'qwen3-tts'
 LANGUAGE_NAMES = {'auto': 'Auto', 'en': 'English', 'ru': 'Russian', 'zh': 'Chinese',
                   'ja': 'Japanese', 'ko': 'Korean', 'de': 'German', 'fr': 'French',
                   'pt': 'Portuguese', 'es': 'Spanish', 'it': 'Italian'}

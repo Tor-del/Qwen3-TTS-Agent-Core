@@ -18,7 +18,7 @@ from engine import Engine, MODEL, MODELS, SPEAKERS, VOICE_MODELS, ModelLoadError
 from diagnostics import configure_logs
 from management import ManagementServer
 from model_downloads import DownloadConflict, ModelDownloads
-from protocol import APP_NAME, model_language
+from protocol import APP_NAME, PUBLIC_MODEL, model_language
 from server import Api, SynthesisQueue
 from settings import DEFAULT, load_settings, new_key, save_settings, validate_settings
 from voices import MountedVoiceLibrary, VoiceLibrary, reference_revision, voice_id_from, voice_kind, voice_options
@@ -185,9 +185,12 @@ class Application:
         if not self.engine.status['ready']:
             self.initialize()
 
+    def custom_speaker_model(self):
+        return next((alias for alias in ('qwen3-tts-custom-voice', 'qwen3-tts-custom-voice-0.6b')
+                     if self.has_model(alias)), None)
+
     def custom_speakers(self):
-        return SPEAKERS if any(self.has_model(alias) for alias in
-                              ('qwen3-tts-custom-voice', 'qwen3-tts-custom-voice-0.6b')) else ()
+        return SPEAKERS if self.custom_speaker_model() else ()
 
     def stream_speech(self, target, text, profile, cancelled, *, language):
         if cancelled():
@@ -261,12 +264,22 @@ class Application:
 
     def api_voices(self):
         voices = [{'id': voice_id, 'name': data['Name'], 'description': data.get('Description') or '',
-                   'model': voice_model(data), 'type': voice_kind(data)}
+                   'model': PUBLIC_MODEL, 'type': voice_kind(data)}
                   for voice_id, (data, profile, _) in self.voices.copy().items()
                   if data.get('ApiAvailable', True) and self.voice_ready(data, profile)]
-        custom = 'qwen3-tts-custom-voice' if self.has_model('qwen3-tts-custom-voice') else 'qwen3-tts-custom-voice-0.6b'
-        return voices + [{'id': name, 'name': name, 'description': '', 'model': custom, 'type': 'CustomVoice'}
+        return voices + [{'id': name, 'name': name, 'description': '', 'model': PUBLIC_MODEL, 'type': 'CustomVoice'}
                          for name in self.custom_speakers()]
+
+    def model_for_voice(self, voice, *, public):
+        record = self.voices.get(voice_id_from(voice) or voice)
+        if record:
+            data, _, _ = record
+            return voice_model(data) if not public or data.get('ApiAvailable', True) else None
+        if voice == 'voice-design':
+            return 'qwen3-tts-voice-design'
+        if any(name.casefold() == voice.casefold() for name in SPEAKERS):
+            return self.custom_speaker_model()
+        return None
 
     def target_profile(self, target, voice, *, public):
         voice = voice_id_from(voice) or voice

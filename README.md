@@ -33,13 +33,15 @@ On Windows, the core stores settings, the local management key, voices, and logs
 | Public API, port 8880 by default | `GET /health`, `GET /v1/models`, `GET /v1/audio/voices`, `POST /v1/audio/speech` | Public Bearer key for `/v1/*` |
 | Management API, separate listener | `GET /admin/v1/state`, `POST /admin/v1/speech`, voice import and edits, public settings | Separate management Bearer key on every route |
 
-Enable or disable the public listener from the **API** tab. **Copy base URL** supplies the address ending in `/v1` for the OpenAI SDK. **Copy speech URL** supplies the complete endpoint, such as `http://127.0.0.1:8880/v1/audio/speech`. Public model and voice IDs come from their catalog routes. The public API accepts `Content-Length` and chunked JSON up to 64 KiB. Errors include a machine-readable `error.code` when available.
+Enable or disable the public listener from the **API** tab. **Copy base URL** supplies the address ending in `/v1` for the OpenAI SDK. **Copy speech URL** supplies the complete endpoint, such as `http://127.0.0.1:8880/v1/audio/speech`. The public model catalog returns `qwen3-tts`. Choose a voice ID from `GET /v1/audio/voices` and pass it with `model: "qwen3-tts"`. The server chooses the model for that voice, using its saved `Compact` setting to select 0.6B for Clone and CustomVoice profiles. The public API accepts `Content-Length` and chunked JSON up to 64 KiB. Errors include a machine-readable `error.code` when available.
 
 `Play preview` sends a request to the management listener. Both listeners submit to the same FIFO synthesis queue. The **Queue** tab shows `Preview` and `API` entries. The default limit is one active request and three waiting. Overflow returns HTTP 429. A disconnected client leaves the queue or stops its current generation at a chunk boundary. Preview works while the public listener is off and can use local voices marked `ApiAvailable=false`.
 
 Select a row in **Queue** and click **Cancel selected** or press **Delete**. Waiting jobs release their slot immediately. Active jobs show **Cancelling** until synthesis stops at a chunk boundary. Requests cancelled before audio headers receive HTTP 409 with `request_cancelled`. An already-started PCM stream ends as interrupted.
 
 Raw `pcm` streams as 24 kHz mono signed 16-bit little-endian at `speed=1`. The `wav` and `mp3` formats return encoded audio after synthesis and allow `speed` from 0.5 to 2.
+
+Existing speech requests can still pass explicit model IDs, including the full Base model ID and these aliases.
 
 | Model ID | Voice and model files |
 | --- | --- |
@@ -48,7 +50,7 @@ Raw `pcm` streams as 24 kHz mono signed 16-bit little-endian at `speed=1`. The `
 | `qwen3-tts-custom-voice` or `qwen3-tts-custom-voice-0.6b` | Preset such as `Ryan` or saved CustomVoice ID. Requires the corresponding CustomVoice snapshot. |
 | `qwen3-tts-voice-design` | Saved VoiceDesign ID, or `voice: "voice-design"` with a description in `instruct`. Requires the 1.7B VoiceDesign snapshot. |
 
-Clone requests may also set `base_model` to either clone ID. A Russian Forge request can pass `language: "Russian"`. Additional snapshots are read from the same local Hugging Face cache on Windows or from the mounted cache in Docker. The core retains its startup Base model and loads one additional model when its first request reaches the queue. Switching additional models may add loading time and requires enough VRAM for both models.
+Requests with an explicit Base model may also set `base_model` to either clone ID. A Russian Forge request can pass `language: "Russian"`. Additional snapshots are read from the same local Hugging Face cache on Windows or from the mounted cache in Docker. The core retains its startup Base model and loads one additional model when its first request reaches the queue. Switching additional models may add loading time and requires enough VRAM for both models.
 
 ### Language parameter
 
@@ -60,7 +62,7 @@ from openai import OpenAI
 
 client = OpenAI(base_url="http://127.0.0.1:8880/v1", api_key=os.environ["QWEN3_TTS_API_KEY"])
 with client.audio.speech.with_streaming_response.create(
-    model="Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+    model="qwen3-tts",
     voice="studio-<ID>",
     input="Today is a good day for a walk.",
     response_format="pcm",
